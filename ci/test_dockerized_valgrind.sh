@@ -58,18 +58,22 @@ fi
 
 DOCKER_IMAGE_VALGRIND=igbinary-valgrind-test-runner:$PHP_VERSION_FULL
 
-# DNS lookups from the old 32-bit userland in i386 images fail during `docker build` on the CI runners
-# ("Temporary failure resolving ..."), so pre-resolve the hosts needed by apt-get and curl on the host and pass them through /etc/hosts.
-ADD_HOST_ARGS=()
+BASE_ARGS=()
 if [[ "$ARCHITECTURE" == i386 ]]; then
-	for host in deb.debian.org security.debian.org archive.debian.org www.php.net downloads.php.net; do
-		for ip in $(getent ahostsv4 "$host" | awk '{print $1}' | sort -u); do
-			ADD_HOST_ARGS+=("--add-host=$host:$ip")
-		done
-	done
+	# The default seccomp profile blocks socket() for 32-bit processes during `docker build` ("socket (38: Function not implemented)"),
+	# so apt-get and curl can't reach the network. Run those steps with `docker run` instead and build the rest on top of the result.
+	BASE_IMAGE="igbinary-valgrind-base:$PHP_VERSION_FULL"
+	BASE_CONTAINER="igbinary-valgrind-base-$PHP_VERSION_FULL"
+	docker rm -f "$BASE_CONTAINER" || true
+	docker run --security-opt seccomp=unconfined --name "$BASE_CONTAINER" -w /code \
+		-e "CFLAGS=$CFLAGS" -e "PHP_CONFIGURE_ARGS=$PHP_CONFIGURE_ARGS" -e "PHP_CUSTOM_VERSION=$PHP_VERSION_FULL" \
+		-v "$PWD/ci:/code/ci:ro" "$PHP_IMAGE:$PHP_VERSION" sh ci/install_valgrind_and_php.sh
+	docker commit --change 'CMD ["php", "-a"]' "$BASE_CONTAINER" "$BASE_IMAGE"
+	docker rm "$BASE_CONTAINER"
+	BASE_ARGS=(--build-arg="BASE=$BASE_IMAGE")
 fi
 docker build \
-	${ADD_HOST_ARGS[@]+"${ADD_HOST_ARGS[@]}"} \
+	${BASE_ARGS[@]+"${BASE_ARGS[@]}"} \
 	--build-arg="CFLAGS=$CFLAGS" \
 	--build-arg="PHP_CONFIGURE_ARGS=$PHP_CONFIGURE_ARGS" \
 	--build-arg="PHP_IMAGE=$PHP_IMAGE" \

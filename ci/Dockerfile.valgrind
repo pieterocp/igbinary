@@ -1,19 +1,25 @@
 ARG PHP_IMAGE
 ARG PHP_VERSION
-FROM $PHP_IMAGE:$PHP_VERSION
+# test_dockerized_valgrind.sh overrides BASE for i386, where this stage is run with `docker run --security-opt seccomp=unconfined`
+# because the default seccomp profile blocks socket() for 32-bit processes, which breaks apt-get and curl during `docker build`.
+ARG BASE=php-with-valgrind
+
+FROM $PHP_IMAGE:$PHP_VERSION AS php-with-valgrind
 WORKDIR /code
 
-ADD ci/adjust-debian-apt-sources.sh ci/
-RUN ci/adjust-debian-apt-sources.sh
-RUN set -eux; . /etc/os-release; apt-get update && apt-get install -y $( [ "x${ID:-linux}" = "xdebian" ] && [ "x${VERSION_ID:-0}" = "x9" ] && echo "--allow-unauthenticated" ) valgrind && apt-get clean
-RUN set -eux; . /etc/os-release; apt-get install -y $( [ "x${ID:-linux}" = "xdebian" ] && [ "x${VERSION_ID:-0}" = "x9" ] && echo "--allow-unauthenticated" ) libcurl4-openssl-dev
-
-ADD ci/install_php_custom.sh ci/generate_php_install_dir.sh ci/
+ADD ci/adjust-debian-apt-sources.sh ci/install_php_custom.sh ci/generate_php_install_dir.sh ci/install_valgrind_and_php.sh ci/
 ARG PHP_VERSION_FULL
 ARG PHP_CONFIGURE_ARGS="--disable-all --enable-zts --enable-debug --enable-cgi --enable-session --enable-json --with-curl"
 ARG CFLAGS="-DZEND_RC_DEBUG=1"
 ENV PHP_CONFIGURE_ARGS=$PHP_CONFIGURE_ARGS PHP_CUSTOM_VERSION=$PHP_VERSION_FULL CFLAGS=$CFLAGS
-RUN ci/install_php_custom.sh
+RUN ci/install_valgrind_and_php.sh
+
+FROM $BASE
+WORKDIR /code
+ARG PHP_VERSION_FULL
+ARG PHP_CONFIGURE_ARGS="--disable-all --enable-zts --enable-debug --enable-cgi --enable-session --enable-json --with-curl"
+ARG CFLAGS="-DZEND_RC_DEBUG=1"
+ENV PHP_CONFIGURE_ARGS=$PHP_CONFIGURE_ARGS PHP_CUSTOM_VERSION=$PHP_VERSION_FULL CFLAGS=$CFLAGS
 
 # Assume compilation will be the time consuming step.
 # Add tests after compiling so that it's faster to update tests and re-run them locally.
@@ -22,7 +28,6 @@ RUN ci/install_php_custom.sh
 #
 # NOTE: php 8.1 has a patch that may avoid the need to recompile php with --enable-valgrind,
 # but the PHP_CONFIGURE_ARGS overrides such as --enable-debug may still be useful
-RUN ln -nsf $(ci/generate_php_install_dir.sh) /php-valgrind-install
 ENV PATH=/php-valgrind-install/bin:$PATH
 
 # Used for running tests in Docker
