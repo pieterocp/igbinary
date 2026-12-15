@@ -57,7 +57,19 @@ else
 fi
 
 DOCKER_IMAGE_VALGRIND=igbinary-valgrind-test-runner:$PHP_VERSION_FULL
+
+# DNS lookups from the old 32-bit userland in i386 images fail during `docker build` on the CI runners
+# ("Temporary failure resolving ..."), so pre-resolve the hosts needed by apt-get and curl on the host and pass them through /etc/hosts.
+ADD_HOST_ARGS=()
+if [[ "$ARCHITECTURE" == i386 ]]; then
+	for host in deb.debian.org security.debian.org archive.debian.org www.php.net downloads.php.net; do
+		for ip in $(getent ahostsv4 "$host" | awk '{print $1}' | sort -u); do
+			ADD_HOST_ARGS+=("--add-host=$host:$ip")
+		done
+	done
+fi
 docker build \
+	${ADD_HOST_ARGS[@]+"${ADD_HOST_ARGS[@]}"} \
 	--build-arg="CFLAGS=$CFLAGS" \
 	--build-arg="PHP_CONFIGURE_ARGS=$PHP_CONFIGURE_ARGS" \
 	--build-arg="PHP_IMAGE=$PHP_IMAGE" \
