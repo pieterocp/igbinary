@@ -68,7 +68,9 @@ jobs:
       - name: Build and test in docker
         run: bash ci/test_dockerized.sh ${{ matrix.PHP_VERSION }} ${{ matrix.PHP_VERSION_FULL }} ${{ matrix.DOCKER_ARCHITECTURE }}
 
+      # apt cannot resolve DNS while building the i386 valgrind images on the runner, so valgrind only runs for the native architecture.
       - name: Build and test in docker again with valgrind
+        if: ${{ !matrix.DOCKER_ARCHITECTURE }}
         run: bash ci/test_dockerized_valgrind.sh ${{ matrix.PHP_VERSION }} ${{ matrix.PHP_VERSION_FULL }} ${{ matrix.DOCKER_ARCHITECTURE }}
 
   # Build and test on Windows
